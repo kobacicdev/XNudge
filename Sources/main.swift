@@ -114,6 +114,10 @@ private let initNavJS = """
         [data-testid="sidebarColumn"] {
             transition: opacity 0.25s ease, transform 0.25s ease !important;
         }
+        /* 戻るボタンが画面端の表示・ホバー検知ゾーンと重ならないよう、隣接するタイトルごと右へ押し出す */
+        [data-testid="app-bar-back"] {
+            margin-left: 44px !important;
+        }
         /* スクロールバーを常時確保して右端UIと重ならないようにする */
         ::-webkit-scrollbar {
             width: 8px !important;
@@ -210,6 +214,8 @@ struct XWebView: NSViewRepresentable {
     func makeNSView(context: Context) -> TrackingWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
+        // タイムライン上の動画・GIFが自動再生されるとCPU/GPU負荷が高くかくつきの原因になるため、ユーザー操作なしでは再生しないようにする
+        config.mediaTypesRequiringUserActionForPlayback = .all
         let prefs = WKWebpagePreferences()
         prefs.allowsContentJavaScript = true
         config.defaultWebpagePreferences = prefs
@@ -222,7 +228,6 @@ struct XWebView: NSViewRepresentable {
         let webView = TrackingWebView(frame: .zero, configuration: config)
         webView.onHoverChange = onHoverChange
         webView.onScrollbarHover = onScrollbarHover
-        webView.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
         webView.load(URLRequest(url: URL(string: "https://x.com")!))
 
         DispatchQueue.main.async { onWebViewCreated(webView) }
