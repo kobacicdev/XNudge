@@ -2,6 +2,20 @@ import AppKit
 import SwiftUI
 import WebKit
 
+enum Metrics {
+    static let popoverSize = NSSize(width: 420, height: 650)
+
+    /// 左端のホバー検知ゾーンの幅 (pt)
+    static let hoverZoneWidth: CGFloat = 40
+    /// 戻るボタンをホバー検知ゾーンと重ならないよう右へ押し出す余白 (px)
+    static let backButtonMargin = Int(hoverZoneWidth) + 4
+
+    /// ホバーが続いてからナビを表示するまでの待ち時間 (秒)
+    static let navShowDelay: TimeInterval = 0.4
+    /// ナビ表示から自動で隠すまでの時間 (秒)
+    static let navAutoHideDelay: TimeInterval = 2.0
+}
+
 class AppDelegate: NSObject, NSApplicationDelegate {
     var statusItem: NSStatusItem?
     var popover: NSPopover?
@@ -17,7 +31,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let popover = NSPopover()
-        popover.contentSize = NSSize(width: 420, height: 650)
+        popover.contentSize = Metrics.popoverSize
         popover.behavior = .transient
         popover.contentViewController = NSHostingController(rootView: XTimelineView())
         self.popover = popover
@@ -37,7 +51,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 class TrackingWebView: WKWebView {
     var onHoverChange: ((Bool) -> Void)?
     private var isInLeftZone = false
-    private let leftZoneWidth: CGFloat = 40
 
     override func updateTrackingAreas() {
         trackingAreas.forEach { removeTrackingArea($0) }
@@ -51,7 +64,7 @@ class TrackingWebView: WKWebView {
 
     override func mouseMoved(with event: NSEvent) {
         let x = convert(event.locationInWindow, from: nil).x
-        let inLeft = x < leftZoneWidth
+        let inLeft = x < Metrics.hoverZoneWidth
         if inLeft != isInLeftZone {
             isInLeftZone = inLeft
             onHoverChange?(inLeft)
@@ -83,10 +96,10 @@ struct XTimelineView: View {
                     if hovering {
                         guard !isNavVisible else { return }
                         // カーソルが端をかすめただけで表示されないよう、一定時間ホバーが続いた場合のみ表示する
-                        showDelayTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { _ in
+                        showDelayTimer = Timer.scheduledTimer(withTimeInterval: Metrics.navShowDelay, repeats: false) { _ in
                             isNavVisible = true
                             webView?.evaluateJavaScript(showNavJS, completionHandler: nil)
-                            autoHideTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: false) { _ in
+                            autoHideTimer = Timer.scheduledTimer(withTimeInterval: Metrics.navAutoHideDelay, repeats: false) { _ in
                                 isNavVisible = false
                                 webView?.evaluateJavaScript(hideNavJS, completionHandler: nil)
                             }
@@ -109,7 +122,7 @@ struct XTimelineView: View {
                 .animation(.easeInOut(duration: 0.25), value: isNavVisible)
                 .allowsHitTesting(false)
         }
-        .frame(width: 420, height: 650)
+        .frame(width: Metrics.popoverSize.width, height: Metrics.popoverSize.height)
     }
 }
 
@@ -153,7 +166,7 @@ private let initNavJS = """
         }
         /* 戻るボタンが画面端の表示・ホバー検知ゾーンと重ならないよう、隣接するタイトルごと右へ押し出す */
         [data-testid="app-bar-back"] {
-            margin-left: 44px !important;
+            margin-left: \(Metrics.backButtonMargin)px !important;
         }
         /* スクロールバーを常時確保して右端UIと重ならないようにする */
         ::-webkit-scrollbar {
