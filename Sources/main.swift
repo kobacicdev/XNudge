@@ -36,11 +36,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
 class TrackingWebView: WKWebView {
     var onHoverChange: ((Bool) -> Void)?
-    var onScrollbarHover: ((Bool) -> Void)?
     private var isInLeftZone = false
-    private var isInRightZone = false
     private let leftZoneWidth: CGFloat = 40
-    private let rightZoneWidth: CGFloat = 20
 
     override func updateTrackingAreas() {
         trackingAreas.forEach { removeTrackingArea($0) }
@@ -55,21 +52,15 @@ class TrackingWebView: WKWebView {
     override func mouseMoved(with event: NSEvent) {
         let x = convert(event.locationInWindow, from: nil).x
         let inLeft = x < leftZoneWidth
-        let inRight = x > bounds.width - rightZoneWidth
         if inLeft != isInLeftZone {
             isInLeftZone = inLeft
             onHoverChange?(inLeft)
-        }
-        if inRight != isInRightZone {
-            isInRightZone = inRight
-            onScrollbarHover?(inRight)
         }
         super.mouseMoved(with: event)
     }
 
     override func mouseExited(with event: NSEvent) {
         if isInLeftZone { isInLeftZone = false; onHoverChange?(false) }
-        if isInRightZone { isInRightZone = false; onScrollbarHover?(false) }
         super.mouseExited(with: event)
     }
 }
@@ -77,17 +68,35 @@ class TrackingWebView: WKWebView {
 struct XTimelineView: View {
     @State private var webView: WKWebView?
     @State private var isNavVisible = false
+    @State private var showDelayTimer: Timer?
+    @State private var autoHideTimer: Timer?
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             XWebView(
                 onWebViewCreated: { webView = $0 },
                 onHoverChange: { hovering in
-                    guard hovering != isNavVisible else { return }
-                    isNavVisible = hovering
-                    webView?.evaluateJavaScript(hovering ? showNavJS : hideNavJS, completionHandler: nil)
-                },
-                onScrollbarHover: { _ in }
+                    showDelayTimer?.invalidate()
+                    showDelayTimer = nil
+                    autoHideTimer?.invalidate()
+                    autoHideTimer = nil
+                    if hovering {
+                        guard !isNavVisible else { return }
+                        // カーソルが端をかすめただけで表示されないよう、一定時間ホバーが続いた場合のみ表示する
+                        showDelayTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { _ in
+                            isNavVisible = true
+                            webView?.evaluateJavaScript(showNavJS, completionHandler: nil)
+                            autoHideTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: false) { _ in
+                                isNavVisible = false
+                                webView?.evaluateJavaScript(hideNavJS, completionHandler: nil)
+                            }
+                        }
+                    } else {
+                        guard isNavVisible else { return }
+                        isNavVisible = false
+                        webView?.evaluateJavaScript(hideNavJS, completionHandler: nil)
+                    }
+                }
             )
 
             Text("𝕏")
@@ -132,6 +141,10 @@ private let initNavJS = """
         }
         ::-webkit-scrollbar-thumb:hover {
             background: rgba(120, 120, 120, 0.65) !important;
+        }
+        /* プロフィールホバーカードは420px幅のポップオーバーでは表示が崩れ無限拡大するため無効化する */
+        [data-testid="HoverCard"] {
+            display: none !important;
         }
     `;
     document.head.appendChild(s);
@@ -203,13 +216,9 @@ private let hideNavJS = """
 })();
 """
 
-private let showScrollbarJS = "document.body?.classList.add('xbar-scrollbar-visible');"
-private let hideScrollbarJS = "document.body?.classList.remove('xbar-scrollbar-visible');"
-
 struct XWebView: NSViewRepresentable {
     let onWebViewCreated: (WKWebView) -> Void
     let onHoverChange: (Bool) -> Void
-    let onScrollbarHover: (Bool) -> Void
 
     func makeNSView(context: Context) -> TrackingWebView {
         let config = WKWebViewConfiguration()
@@ -227,7 +236,6 @@ struct XWebView: NSViewRepresentable {
 
         let webView = TrackingWebView(frame: .zero, configuration: config)
         webView.onHoverChange = onHoverChange
-        webView.onScrollbarHover = onScrollbarHover
         webView.load(URLRequest(url: URL(string: "https://x.com")!))
 
         DispatchQueue.main.async { onWebViewCreated(webView) }
