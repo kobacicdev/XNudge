@@ -113,14 +113,42 @@ struct XTimelineView: View {
     }
 }
 
+// MARK: - Injected JavaScript
+
+private enum NavSelector {
+    static let header = #"header[role="banner"]"#
+    static let sidebar = #"[data-testid="sidebarColumn"]"#
+}
+
+private let findNavElementsJS = """
+var header = document.querySelector('\(NavSelector.header)');
+var sidebar = document.querySelector('\(NavSelector.sidebar)');
+"""
+
+// 初期表示時のhideNav()とhideNavJSで共通の非表示処理
+private let hideNavStatementsJS = """
+\(findNavElementsJS)
+if (header) {
+    header.style.opacity = '0';
+    header.style.transform = 'translateX(-12px)';
+    header.style.pointerEvents = 'none';
+    setTimeout(function() { header.style.display = 'none'; }, 260);
+}
+if (sidebar) {
+    sidebar.style.opacity = '0';
+    sidebar.style.pointerEvents = 'none';
+    setTimeout(function() { sidebar.style.display = 'none'; }, 260);
+}
+"""
+
 private let initNavJS = """
 (function() {
     if (document.getElementById('xbar-style')) return;
     var s = document.createElement('style');
     s.id = 'xbar-style';
     s.textContent = `
-        header[role="banner"],
-        [data-testid="sidebarColumn"] {
+        \(NavSelector.header),
+        \(NavSelector.sidebar) {
             transition: opacity 0.25s ease, transform 0.25s ease !important;
         }
         /* 戻るボタンが画面端の表示・ホバー検知ゾーンと重ならないよう、隣接するタイトルごと右へ押し出す */
@@ -150,25 +178,13 @@ private let initNavJS = """
     document.head.appendChild(s);
 
     function hideNav() {
-        var header = document.querySelector('header[role="banner"]');
-        var sidebar = document.querySelector('[data-testid="sidebarColumn"]');
-        if (header) {
-            header.style.opacity = '0';
-            header.style.transform = 'translateX(-12px)';
-            header.style.pointerEvents = 'none';
-            setTimeout(function() { header.style.display = 'none'; }, 260);
-        }
-        if (sidebar) {
-            sidebar.style.opacity = '0';
-            sidebar.style.pointerEvents = 'none';
-            setTimeout(function() { sidebar.style.display = 'none'; }, 260);
-        }
+        \(hideNavStatementsJS)
     }
 
     var attempts = 0;
     var timer = setInterval(function() {
         attempts++;
-        if (document.querySelector('header[role="banner"]') || attempts > 20) {
+        if (document.querySelector('\(NavSelector.header)') || attempts > 20) {
             clearInterval(timer);
             hideNav();
         }
@@ -178,8 +194,7 @@ private let initNavJS = """
 
 private let showNavJS = """
 (function() {
-    var header = document.querySelector('header[role="banner"]');
-    var sidebar = document.querySelector('[data-testid="sidebarColumn"]');
+    \(findNavElementsJS)
     if (header) {
         header.style.display = '';
         requestAnimationFrame(function() {
@@ -200,19 +215,7 @@ private let showNavJS = """
 
 private let hideNavJS = """
 (function() {
-    var header = document.querySelector('header[role="banner"]');
-    var sidebar = document.querySelector('[data-testid="sidebarColumn"]');
-    if (header) {
-        header.style.opacity = '0';
-        header.style.transform = 'translateX(-12px)';
-        header.style.pointerEvents = 'none';
-        setTimeout(function() { header.style.display = 'none'; }, 260);
-    }
-    if (sidebar) {
-        sidebar.style.opacity = '0';
-        sidebar.style.pointerEvents = 'none';
-        setTimeout(function() { sidebar.style.display = 'none'; }, 260);
-    }
+    \(hideNavStatementsJS)
 })();
 """
 
