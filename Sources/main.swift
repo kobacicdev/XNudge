@@ -78,38 +78,61 @@ class TrackingWebView: WKWebView {
     }
 }
 
+/// ナビ(header/sidebar)の表示状態と、ホバーに連動した遅延表示・自動非表示を管理する
+final class NavVisibilityController: ObservableObject {
+    @Published private(set) var isNavVisible = false
+    weak var webView: WKWebView?
+
+    private var showDelayTimer: Timer?
+    private var autoHideTimer: Timer?
+
+    func hoverChanged(_ hovering: Bool) {
+        cancelTimers()
+        if hovering {
+            scheduleShow()
+        } else {
+            hide()
+        }
+    }
+
+    private func scheduleShow() {
+        guard !isNavVisible else { return }
+        // カーソルが端をかすめただけで表示されないよう、一定時間ホバーが続いた場合のみ表示する
+        showDelayTimer = Timer.scheduledTimer(withTimeInterval: Metrics.navShowDelay, repeats: false) { [weak self] _ in
+            self?.show()
+        }
+    }
+
+    private func show() {
+        isNavVisible = true
+        webView?.evaluateJavaScript(showNavJS, completionHandler: nil)
+        autoHideTimer = Timer.scheduledTimer(withTimeInterval: Metrics.navAutoHideDelay, repeats: false) { [weak self] _ in
+            self?.hide()
+        }
+    }
+
+    private func hide() {
+        guard isNavVisible else { return }
+        isNavVisible = false
+        webView?.evaluateJavaScript(hideNavJS, completionHandler: nil)
+    }
+
+    private func cancelTimers() {
+        showDelayTimer?.invalidate()
+        showDelayTimer = nil
+        autoHideTimer?.invalidate()
+        autoHideTimer = nil
+    }
+}
+
 struct XTimelineView: View {
-    @State private var webView: WKWebView?
-    @State private var isNavVisible = false
-    @State private var showDelayTimer: Timer?
-    @State private var autoHideTimer: Timer?
+    @StateObject private var navController = NavVisibilityController()
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             XWebView(
-                onWebViewCreated: { webView = $0 },
-                onHoverChange: { hovering in
-                    showDelayTimer?.invalidate()
-                    showDelayTimer = nil
-                    autoHideTimer?.invalidate()
-                    autoHideTimer = nil
-                    if hovering {
-                        guard !isNavVisible else { return }
-                        // カーソルが端をかすめただけで表示されないよう、一定時間ホバーが続いた場合のみ表示する
-                        showDelayTimer = Timer.scheduledTimer(withTimeInterval: Metrics.navShowDelay, repeats: false) { _ in
-                            isNavVisible = true
-                            webView?.evaluateJavaScript(showNavJS, completionHandler: nil)
-                            autoHideTimer = Timer.scheduledTimer(withTimeInterval: Metrics.navAutoHideDelay, repeats: false) { _ in
-                                isNavVisible = false
-                                webView?.evaluateJavaScript(hideNavJS, completionHandler: nil)
-                            }
-                        }
-                    } else {
-                        guard isNavVisible else { return }
-                        isNavVisible = false
-                        webView?.evaluateJavaScript(hideNavJS, completionHandler: nil)
-                    }
-                }
+                onWebViewCreated: { navController.webView = $0 },
+                onHoverChange: navController.hoverChanged
             )
 
             Text("𝕏")
@@ -118,8 +141,8 @@ struct XTimelineView: View {
                 .frame(width: 32, height: 32)
                 .background(Circle().fill(.black))
                 .padding(10)
-                .opacity(isNavVisible ? 0 : 0.85)
-                .animation(.easeInOut(duration: 0.25), value: isNavVisible)
+                .opacity(navController.isNavVisible ? 0 : 0.85)
+                .animation(.easeInOut(duration: 0.25), value: navController.isNavVisible)
                 .allowsHitTesting(false)
         }
         .frame(width: Metrics.popoverSize.width, height: Metrics.popoverSize.height)
